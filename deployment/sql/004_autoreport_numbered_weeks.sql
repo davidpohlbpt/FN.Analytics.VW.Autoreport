@@ -28,7 +28,14 @@ BEGIN
 END;
 GO
 
--- 2. The dropdown values, now numbered by AnalyseZeitpunkt (newest = 01).
+-- 2. The dropdown values, now numbered by AnalyseZeitpunkt (newest = 01). Includes the
+--    'language' column of the DE/EN dropdown, so 003_autoreport_english.sql must be applied.
+IF COL_LENGTH(N'control.T_Control_Autoreport_Recipients', N'language') IS NULL
+BEGIN
+    THROW 50110, 'Run 003_autoreport_english.sql before this script: this installation has no report language.', 1;
+END;
+GO
+
 CREATE OR ALTER VIEW dbo.V_Autoreport_DropdownValues
 AS
 WITH runs AS (
@@ -52,16 +59,21 @@ labelled AS (
 SELECT CAST(b.brand_name AS NVARCHAR(200)) AS brand_name,
        CAST(NULL AS NVARCHAR(50)) AS report_week,
        CAST(NULL AS NVARCHAR(50)) AS comparison_week,
+       CAST(NULL AS NVARCHAR(2)) AS language,
        CAST(0 AS BIT) AS IsDeleted,
        CAST(NULL AS DATE) AS sort_date
 FROM control.T_Control_Autoreport_Brands b
 WHERE b.is_active = 1
 UNION ALL
-SELECT NULL, l.run_label, NULL, CAST(0 AS BIT), CAST(l.AnalyseZeitpunkt AS DATE)
+SELECT NULL, l.run_label, NULL, NULL, CAST(0 AS BIT), CAST(l.AnalyseZeitpunkt AS DATE)
 FROM labelled l
 UNION ALL
-SELECT NULL, NULL, l.run_label, CAST(0 AS BIT), CAST(l.AnalyseZeitpunkt AS DATE)
-FROM labelled l;
+SELECT NULL, NULL, l.run_label, NULL, CAST(0 AS BIT), CAST(l.AnalyseZeitpunkt AS DATE)
+FROM labelled l
+UNION ALL
+SELECT DISTINCT NULL, NULL, NULL, t.language, CAST(0 AS BIT), CAST(NULL AS DATE)
+FROM control.T_Control_Autoreport_Templates t
+WHERE t.is_active = 1;
 GO
 
 -- 3. Sort the dropdowns by the label. The labels are zero-padded and ascending ('01: ' ...
