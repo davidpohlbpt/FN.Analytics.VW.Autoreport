@@ -56,7 +56,9 @@ def validate_template_slots(slots: dict[int, list[str]]) -> None:
             f"(reference, current); found {slots.get(OVERVIEW_SLIDE)}."
         )
     if not slots.get(DETAIL_SLIDE):
-        raise ValueError(f"Template slide {DETAIL_SLIDE + 1} must contain at least one chart.")
+        raise ValueError(
+            f"Template slide {DETAIL_SLIDE + 1} must contain at least one chart."
+        )
 
 
 def build_output_slides(
@@ -82,9 +84,14 @@ def build_output_slides(
         result.validate()
         text_values = _text_values(result, brand_policy, language)
         slides = [_overview_slide(result, overview_slots, show_data_labels, language)]
-        slides.extend(_detail_slides(result, detail_slots, per_slide, show_data_labels, language))
+        slides.extend(
+            _detail_slides(result, detail_slots, per_slide, show_data_labels, language)
+        )
         for slide in slides:
-            slide["text_values"] = {**text_values, "kpi_explanation": _explanation(result)}
+            slide["text_values"] = {
+                **text_values,
+                "kpi_explanation": _explanation(result),
+            }
         output_slides.extend(slides)
 
     logging.info(f"Built {len(output_slides)} output slides for {len(results)} KPI(s).")
@@ -109,7 +116,9 @@ def _chart(
         "filters": filters,
         "fillColor": result.definition.palette,
         "rows": _ordered_rows(rows, result.definition.categories),
-        "headline": "\n".join("".join(text for text, _ in line) for line in headline_lines),
+        "headline": "\n".join(
+            "".join(text for text, _ in line) for line in headline_lines
+        ),
         "headline_lines": headline_lines,
     }
     if show_data_labels is not None:
@@ -143,7 +152,8 @@ def _text_values(
         "week": _week(result.current.period, language=language),
         "laufkennung": run_label.split(" (")[0] if run_label else LAUFKENNUNG,
         "datenquelle_run": run_label or _week(result.current.period, language=language),
-        "showed_Bkas": (metric.showed_bkas if metric else "") or i18n.text("all_bkas", language),
+        "showed_Bkas": (metric.showed_bkas if metric else "")
+        or i18n.text("all_bkas", language),
         "footnote": brand_policy.footnote_text if brand_policy else "",
         "target_label1": "",
         "target_text1": "",
@@ -162,7 +172,9 @@ def _ordered_rows(rows: Rows, categories: list[str]) -> Rows:
     for row in rows:
         category, value = list(row.values())[:2]
         by_category[category] = by_category.get(category, 0.0) + float(value)
-    return [{"category": c, "value": by_category[c]} for c in categories if c in by_category]
+    return [
+        {"category": c, "value": by_category[c]} for c in categories if c in by_category
+    ]
 
 
 def _avg_text(result: KpiResult, text: str | None) -> str:
@@ -193,7 +205,9 @@ def _explanation(result: KpiResult) -> str:
 
 def _mark(result: KpiResult, value: str) -> str:
     # Only mark a value whose explanation is actually on the slide
-    return f"{value}{EXPLANATION_MARK}" if value and _explanation_text(result) else value
+    return (
+        f"{value}{EXPLANATION_MARK}" if value and _explanation_text(result) else value
+    )
 
 
 def _overview_value(result: KpiResult, snapshot: KpiSnapshot) -> str:
@@ -208,7 +222,8 @@ def _commodity_metric_value(
     result: KpiResult, snapshot: KpiSnapshot, commodity: str, language: str = "DE"
 ) -> str:
     """Metric value of a COM; a COM without value gets the metric's empty text ('0 %'),
-    avg_age without value falls back to the number of BKAs as before (without a mark)."""
+    avg_age without value falls back to the number of BKAs as before (without a mark).
+    """
     metric = result.definition.metric
     text = snapshot.commodity_metric_text.get(commodity) or metric.empty_text
     if text is None:
@@ -221,12 +236,17 @@ def _overview_lines(
 ) -> list[list[tuple[str, str]]]:
     """Template: '{week} – {brand}' (week bold) / '{kpi}'."""
     return [
-        [(_week(snapshot.period, language=language), "first"), (f" – {result.brand}", "rest")],
+        [
+            (_week(snapshot.period, language=language), "first"),
+            (f" – {result.brand}", "rest"),
+        ],
         [(_overview_value(result, snapshot), "first")],
     ]
 
 
-def _overview_slide(result: KpiResult, slots: list[str], show_data_labels, language: str = "DE") -> dict:
+def _overview_slide(
+    result: KpiResult, slots: list[str], show_data_labels, language: str = "DE"
+) -> dict:
     ref, cur = result.reference, result.current
     brand = result.brand
     charts = {
@@ -255,19 +275,27 @@ def _overview_slide(result: KpiResult, slots: list[str], show_data_labels, langu
 
 
 def _detail_slides(
-    result: KpiResult, slots: list[str], per_slide: int, show_data_labels, language: str = "DE"
+    result: KpiResult,
+    slots: list[str],
+    per_slide: int,
+    show_data_labels,
+    language: str = "DE",
 ) -> list[dict]:
     cur: KpiSnapshot = result.current
     ref: KpiSnapshot = result.reference
     commodities = list(cur.commodity_rows)
     if not commodities:
-        logging.warning(f"{result.definition.id}/{result.brand}: no commodities, detail slide skipped.")
+        logging.warning(
+            f"{result.definition.id}/{result.brand}: no commodities, detail slide skipped."
+        )
         return []
 
     # Balanced pages: 8 commodities with 7 slots -> 4 + 4 instead of 7 + 1
     page_count = -(-len(commodities) // per_slide)
     page_size = -(-len(commodities) // page_count)
-    pages = [commodities[i : i + page_size] for i in range(0, len(commodities), page_size)]
+    pages = [
+        commodities[i : i + page_size] for i in range(0, len(commodities), page_size)
+    ]
     slides = []
     for page_number, page in enumerate(pages, start=1):
         charts = {}
@@ -301,7 +329,11 @@ def _detail_slides(
 
 
 def _commodity_headline(
-    result: KpiResult, commodity: str, cur: KpiSnapshot, ref: KpiSnapshot, language: str = "DE"
+    result: KpiResult,
+    commodity: str,
+    cur: KpiSnapshot,
+    ref: KpiSnapshot,
+    language: str = "DE",
 ) -> list[list[tuple[str, str]]]:
     """Template: '{COM} {kpi}' / '{different KW}: {kpi}'.
 
@@ -309,7 +341,7 @@ def _commodity_headline(
     ``average_label``) or the number of BKAs/errors. '-' when the reference week has no
     data for the COM.
     """
-    ref_week = _week(ref.period, short=True, language=language)
+    ref_week = _week(ref.period, language=language)
     if _uses_metric(result, cur):
         current_value = _commodity_metric_value(result, cur, commodity, language)
         if commodity in ref.commodity_rows:

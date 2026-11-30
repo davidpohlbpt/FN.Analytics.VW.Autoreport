@@ -2,6 +2,7 @@ import datetime as dt
 import html
 import json
 import os
+import time
 
 import boto3
 import pyodbc as pdb
@@ -10,6 +11,9 @@ import pyodbc as pdb
 from get_token import get_token
 from send_email import send_email
 from settings import settings
+
+CLEANUP_RESERVE_SECONDS = 45
+"""Lambda time kept free after the Graph retries for the DB failure update and the alert."""
 
 
 def lambda_handler(event, context):
@@ -74,6 +78,7 @@ def lambda_handler(event, context):
             ),
             event.get("email_subject")
             or f"BKM IDM Autoreport: Control Center {brand}",
+            deadline=_send_deadline(context),
         )
         print(f"LOG: Email sent successfully to {recipient}")
 
@@ -98,8 +103,15 @@ def lambda_handler(event, context):
         mark_run_failed(
             ssm_client, reportdb_param, time_out, run_id, recipient_id, str(e)
         )
-        send_alert(sns_url, str(e))
+        send_alert(sns_url, f"recipient id {recipient_id}, brand {brand}, report {s3_key}: {e}")
         raise
+
+
+def _send_deadline(context) -> float | None:
+    """Graph retries stop this early, so the failure is still written before the Lambda timeout."""
+    if context is None or not hasattr(context, "get_remaining_time_in_millis"):
+        return None
+    return time.monotonic() + context.get_remaining_time_in_millis() / 1000 - CLEANUP_RESERVE_SECONDS
 
 
 def get_pyodbc_connection(
@@ -225,11 +237,11 @@ def delete_file(bucket: str, s3_key: str) -> None:
     print(f"LOG: Deleted s3://{bucket}/{s3_key}")
 
 
-def send_alert(sns_url: str, file_name: str) -> None:
+def send_alert(sns_url: str, details: str) -> None:
     sns_client = boto3.client("sns")
     response = sns_client.publish(
         TopicArn=sns_url,
-        Subject="Data Validation Failure Alert",
-        Message=f"Error validating file {file_name}",
+        Subject="VW Autoreport: email send failed",
+        Message=f"Sending the report failed for {details}",
     )
-    print(f"LOG: Alert sent for file {file_name}, SNS response: {response}")
+    print(f"LOG: Alert sent for {details}, SNS response: {response}")
