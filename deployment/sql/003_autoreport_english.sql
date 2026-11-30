@@ -242,10 +242,16 @@ WITH runs AS (
     WHERE LAUFKENNUNG IS NOT NULL AND LAUF_KW IS NOT NULL
     GROUP BY AnalyseZeitpunkt
 ),
-labelled AS (
+ranked AS (
+    -- Newest snapshot first; the index is the ranking, so the dropdowns need no 'Aktuelle Woche'
     SELECT AnalyseZeitpunkt, run_label,
-           CASE WHEN AnalyseZeitpunkt = MAX(AnalyseZeitpunkt) OVER () THEN 1 ELSE 0 END AS is_latest
+           CAST(ROW_NUMBER() OVER (ORDER BY AnalyseZeitpunkt DESC) AS INT) AS run_index
     FROM runs
+),
+labelled AS (
+    SELECT AnalyseZeitpunkt, run_index,
+           CAST(CONCAT(FORMAT(run_index, N'00'), N': ', run_label) AS NVARCHAR(50)) AS run_label
+    FROM ranked
 )
 SELECT CAST(b.brand_name AS NVARCHAR(200)) AS brand_name,
        CAST(NULL AS NVARCHAR(50)) AS report_week,
@@ -261,15 +267,6 @@ FROM labelled l
 UNION ALL
 SELECT NULL, NULL, l.run_label, NULL, CAST(0 AS BIT), CAST(l.AnalyseZeitpunkt AS DATE)
 FROM labelled l
-WHERE l.is_latest = 0
-UNION ALL
-SELECT NULL, CAST(CONCAT(N'Aktuelle Woche ', l.run_label) AS NVARCHAR(50)),
-       NULL, NULL, CAST(0 AS BIT), CAST(NULL AS DATE)
-FROM labelled l
-WHERE l.is_latest = 1
-UNION ALL
-SELECT NULL, CAST(N'Aktuelle Woche' AS NVARCHAR(50)), NULL, NULL, CAST(0 AS BIT), CAST(NULL AS DATE)
-WHERE NOT EXISTS (SELECT 1 FROM labelled WHERE is_latest = 1)
 UNION ALL
 SELECT DISTINCT NULL, NULL, NULL, t.language, CAST(0 AS BIT), CAST(NULL AS DATE)
 FROM control.T_Control_Autoreport_Templates t

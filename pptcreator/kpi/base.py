@@ -67,7 +67,9 @@ class KpiDefinition:
 class ReportPeriod:
     """A calendar week (``KW37``, ``2026-KW37``), an exact snapshot date (``2025-11-18``)
     or a Control Center run as shown in the frontend dropdown (``V01-B (46/2025)`` =
-    ``LAUFKENNUNG (LAUF_KW)``).
+    ``LAUFKENNUNG (LAUF_KW)``). The dropdown's ranking prefix (``03: V01-B (46/2025)``) is
+    display only and is dropped here, so file names, headlines and the run label never
+    contain it.
 
     Dates address one AnalyseZeitpunkt directly; weeks and runs are resolved by the source.
     """
@@ -83,6 +85,7 @@ class ReportPeriod:
         text = str(value).strip()
         if not text:
             raise ValueError("Report period must not be empty.")
+        text = _INDEX_PREFIX.sub("", text)
         run = _RUN.fullmatch(text)
         if run:
             week = int(run.group("week"))
@@ -134,6 +137,9 @@ class ReportPeriod:
 
 
 _RUN = re.compile(r"(?P<run>[A-Za-z0-9][A-Za-z0-9_-]*)\s*\(\s*(?P<week>\d{1,2})\s*/\s*(?P<year>\d{4})\s*\)")
+_INDEX_PREFIX = re.compile(r"^\d{1,2}\s*:\s*")
+"""Ranking prefix of the frontend's week dropdowns, e.g. the ``03: `` in
+``03: V01-B (46/2025)`` (newest snapshot first). Display only, never part of a period."""
 
 
 @dataclasses.dataclass

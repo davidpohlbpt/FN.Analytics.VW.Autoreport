@@ -104,8 +104,8 @@ VALUES
     (950105, N'send_now',          N'boolean',   1, 1, 1, N'TN_SendNow',         NULL, NULL, NULL, NULL, 1, 9501, 5, NULL, 0, NULL, NULL, NULL),
     (950106, N'last_report_time',  N'datetime',  1, 1, 1, N'TN_LastReportTime',  NULL, NULL, NULL, NULL, 0, 9501, 6, NULL, 0, NULL, NULL, NULL),
     (950201, N'brand_name',        N'string',    0, 1, 0, N'TN_Brand',           NULL, NULL, NULL, NULL, 0, 9502, 1, NULL, 1, N'ASC', NULL, NULL),
-    (950202, N'report_week',       N'string',    0, 0, 0, N'TN_Berichtswoche',   NULL, NULL, NULL, NULL, 0, 9502, 2, NULL, 0, NULL, NULL, NULL),
-    (950203, N'comparison_week',   N'string',    0, 0, 0, N'TN_Abgleichswoche',  NULL, NULL, NULL, NULL, 0, 9502, 3, NULL, 0, NULL, NULL, NULL),
+    (950202, N'report_week',       N'string',    0, 0, 0, N'TN_Berichtswoche',   NULL, NULL, NULL, NULL, 0, 9502, 2, NULL, 2, N'ASC', NULL, NULL),
+    (950203, N'comparison_week',   N'string',    0, 0, 0, N'TN_Abgleichswoche',  NULL, NULL, NULL, NULL, 0, 9502, 3, NULL, 2, N'ASC', NULL, NULL),
     (950204, N'sort_date',         N'date',      0, 0, 0, NULL,                  NULL, NULL, NULL, NULL, 0, 9502, 4, NULL, 0, NULL, NULL, NULL);
 SET IDENTITY_INSERT dbo.T_CONTROL_Report_DataSourceColumns OFF;
 

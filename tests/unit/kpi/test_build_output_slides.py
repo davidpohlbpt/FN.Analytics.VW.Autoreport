@@ -51,6 +51,10 @@ def _result(commodities: list[str], avg: bool = True) -> KpiResult:
 def test_period_parsing():
     assert str(ReportPeriod.parse("kw5")) == "KW05"
     assert str(ReportPeriod.parse("2026-KW37")) == "2026-KW37"
+    # the frontend numbers the week dropdown ('03: V01-B (46/2025)'); the prefix is display only
+    assert ReportPeriod.parse("03: V01-B (46/2025)").run == ("V01-B", "46/2025")
+    assert str(ReportPeriod.parse("03: V01-B (46/2025)")) == "V01-B (46/2025)"
+    assert ReportPeriod.parse("3: V01-B (46/2025)").display == "KW46/2025"
     date_period = ReportPeriod.parse("2025-11-18")
     assert date_period.date.isoformat() == "2025-11-18"
     assert date_period.display == "KW47/2025"

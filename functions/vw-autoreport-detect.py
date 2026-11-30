@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import uuid
 
 import boto3
@@ -98,9 +99,9 @@ def get_new_recipients(report_conn: object) -> list[dict]:
                 AND run.current_period = CASE
                     WHEN LTRIM(RTRIM(r.report_week)) = 'Aktuelle Woche'
                       OR LTRIM(RTRIM(r.report_week)) LIKE 'Aktuelle Woche%' THEN ?
-                    ELSE LTRIM(RTRIM(r.report_week))
+                    ELSE dbo.fn_AutoreportRunLabel(LTRIM(RTRIM(r.report_week)))
                 END
-                AND run.reference_period = LTRIM(RTRIM(r.comparison_week))
+                AND run.reference_period = dbo.fn_AutoreportRunLabel(LTRIM(RTRIM(r.comparison_week)))
           )
         ORDER BY r.id
         """,
@@ -115,13 +116,9 @@ def get_new_recipients(report_conn: object) -> list[dict]:
     for row in rows:
         email = (row["email"] or "").strip()
         report_week = (row["report_week"] or "").strip()
-        if is_current_week_selection(report_week):
-            if latest_run is None:
-                raise ValueError(
-                    "No valid latest snapshot available for Aktuelle Woche."
-                )
-            report_week = latest_run
+        report_week = resolved_report_week(report_week, latest_run)
         comparison_week = (row["comparison_week"] or "").strip()
+        comparison_week = canonical_period(comparison_week) or comparison_week
         if (
             not email
             or not report_week
@@ -135,7 +132,11 @@ def get_new_recipients(report_conn: object) -> list[dict]:
 
         # Identical requests found in this same poll are sent only once (a DE and an EN deck differ)
         request_key = (
-            int(row["template_id"]), email.lower(), row["brand"], report_week, comparison_week
+            int(row["template_id"]),
+            email.lower(),
+            row["brand"],
+            report_week,
+            comparison_week,
         )
         if request_key in seen:
             print(
@@ -159,6 +160,32 @@ def get_new_recipients(report_conn: object) -> list[dict]:
 
 def is_current_week_selection(report_week: str) -> bool:
     return report_week.startswith("Aktuelle Woche")
+
+
+def canonical_period(value: str) -> str | None:
+    """Dropdown text -> 'LAUFKENNUNG (LAUF_KW)', without the ranking prefix.
+
+    The prefix is display only (the frontend numbers the runs newest first), so a stored
+    '03: V01-B (46/2025)' has to be compared and logged as 'V01-B (46/2025)'. Anything
+    else is returned unchanged (weeks, dates) and validated by the renderer.
+    """
+    run_with_week_re = re.compile(
+        r"(?:^\d{1,2}\s*:\s*)?"
+        r"(?P<run>[A-Za-z0-9][A-Za-z0-9_-]*)\s*\(\s*(?P<week>\d{1,2})\s*/\s*(?P<year>\d{4})\s*\)"
+    )
+    match = run_with_week_re.match((value or "").strip())
+    if match is None:
+        return None
+    return f"{match.group('run')} ({int(match.group('week'))}/{match.group('year')})"
+
+
+def resolved_report_week(report_week: str, latest_run: str | None) -> str:
+    """'Aktuelle Woche …' -> the latest run; numbered runs -> without the prefix."""
+    if is_current_week_selection(report_week):
+        if latest_run is None:
+            raise ValueError("No valid latest snapshot available for Aktuelle Woche.")
+        return latest_run
+    return canonical_period(report_week) or report_week
 
 
 def start_runs(report_conn: object, run_id: str, recipients: list[dict]) -> None:

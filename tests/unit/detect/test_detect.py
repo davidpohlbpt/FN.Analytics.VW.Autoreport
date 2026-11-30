@@ -74,14 +74,22 @@ class FakeAws:
 
 
 class SqliteCursorWithLatestSnapshot:
+    """Runs detect's T-SQL against in-memory SQLite.
+
+    SQLite has no schema-qualified functions and no T-SQL function bodies, so the tests
+    register the same rule as ``dbo.fn_AutoreportRunLabel`` under its bare name and drop
+    the schema prefix before executing.
+    """
+
     def __init__(self, connection):
         self.cursor = connection.cursor()
         self.description = None
+        connection.create_function("fn_AutoreportRunLabel", 1, _run_label)
 
     def execute(self, statement, params=None):
         self.latest_lookup = "SELECT TOP(1)" in statement
         if not self.latest_lookup:
-            self.cursor.execute(statement, params or ())
+            self.cursor.execute(statement.replace("dbo.fn_AutoreportRunLabel", "fn_AutoreportRunLabel"), params or ())
             self.description = self.cursor.description
 
     def fetchone(self):
@@ -92,6 +100,16 @@ class SqliteCursorWithLatestSnapshot:
 
     def close(self):
         self.cursor.close()
+
+
+def _run_label(value):
+    """Mirror of dbo.fn_AutoreportRunLabel: drop 'Aktuelle Woche ' and the 'NN: ' ranking."""
+    text = (value or "").strip()
+    if text.startswith("Aktuelle Woche"):
+        text = text[len("Aktuelle Woche"):].strip()
+    if len(text) > 3 and text[:2].isdigit() and text[2:4].startswith(":"):
+        text = text[2:].lstrip().lstrip(":").strip()
+    return text
 
 
 @pytest.fixture
@@ -183,8 +201,8 @@ def test_identical_requests_in_one_poll_are_sent_once(detect):
     assert [item["recipient_ids"] for item in payload["requests"]] == [[42], [44]]
     select = state["connection"].statements[1][0]
     assert "LOWER(LTRIM(RTRIM(run.recipients))) = LOWER(LTRIM(RTRIM(r.email)))" in select
-    assert "ELSE LTRIM(RTRIM(r.report_week))" in select
-    assert "run.reference_period = LTRIM(RTRIM(r.comparison_week))" in select
+    assert "ELSE dbo.fn_AutoreportRunLabel(LTRIM(RTRIM(r.report_week)))" in select
+    assert "run.reference_period = dbo.fn_AutoreportRunLabel(LTRIM(RTRIM(r.comparison_week)))" in select
     assert "run.recipient_id = r.id" not in select
     assert "run.template_id = r.template_id" in select
 
@@ -259,6 +277,49 @@ def test_current_week_uses_one_resolution_for_sql_claims_and_payload(detect):
     payload = json.loads(state["aws"].executions[0]["input"])
     assert all(request["current_period"] == "V01-D (48/2025)" for request in payload["requests"])
     assert state["connection"].rows[0][4] == "Aktuelle Woche V01-D (46/2026)"
+
+
+def test_numbered_selection_is_claimed_and_sent_without_the_ranking_prefix(detect):
+    module, state = detect
+    state["connection"] = FakeConnection([
+        _row(42, report_week="03: V01-D (48/2025)", comparison_week="09: V03-F (5/2025)"),
+    ])
+
+    module.lambda_handler({}, None)
+
+    # The duplicate check compares the prefix-free label with the run log
+    claim_sql, claim_params = state["connection"].statements[1]
+    assert "dbo.fn_AutoreportRunLabel" in claim_sql
+    assert claim_params == ("V01-D (48/2025)",)
+    insert = [params for statement, params in state["connection"].statements if statement.startswith("INSERT")]
+    assert insert[0][5:7] == ("V01-D (48/2025)", "V03-F (5/2025)")
+    request = json.loads(state["aws"].executions[0]["input"])["requests"][0]
+    assert (request["current_period"], request["reference_period"]) == ("V01-D (48/2025)", "V03-F (5/2025)")
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("01: V01-D (48/2025)", "V01-D (48/2025)"),
+        ("12: V03-J (9/2025)", "V03-J (9/2025)"),
+        ("3:V01 (45/2025)", "V01 (45/2025)"),
+        (" V01-D (48/2025) ", "V01-D (48/2025)"),
+        ("Aktuelle Woche V01-D (48/2025)", "Aktuelle Woche V01-D (48/2025)"),
+        ("KW37", None),
+        ("2025-11-18", None),
+    ],
+)
+def test_canonical_period(detect, value, expected):
+    module, _ = detect
+
+    result = module.canonical_period(value)
+
+    if value.startswith("Aktuelle Woche"):
+        # legacy selections are resolved to the latest run, not stripped
+        assert result is None
+        assert module.resolved_report_week(value, "V01-D (48/2025)") == "V01-D (48/2025)"
+    else:
+        assert result == expected
 
 
 @pytest.mark.parametrize("snapshot", [None, (None, None), (" ", "48/2025")])

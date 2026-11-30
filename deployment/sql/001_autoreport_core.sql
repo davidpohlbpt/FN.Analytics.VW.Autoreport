@@ -395,6 +395,22 @@ SELECT RowID, id, template_id, email, brand_id, brand_name,
 FROM control.T_Control_Autoreport_Recipients;
 GO
 
+CREATE OR ALTER FUNCTION dbo.fn_AutoreportRunLabel(@value NVARCHAR(50))
+RETURNS NVARCHAR(50)
+AS
+BEGIN
+    -- Drop the ranking prefix of the week dropdowns ('03: V01-B (46/2025)' -> 'V01-B (46/2025)'),
+    -- so stored selections and the run log compare equal. Used by vw-autoreport-detect.
+    DECLARE @text NVARCHAR(50) = LTRIM(RTRIM(@value));
+    -- Legacy 'Aktuelle Woche <LAUFKENNUNG> (<LAUF_KW>)' denotes the latest run
+    IF @text LIKE N'Aktuelle Woche%'
+        SET @text = LTRIM(SUBSTRING(@text, LEN(N'Aktuelle Woche') + 1, 50));
+    IF @text LIKE '%[0-9]:%' AND SUBSTRING(@text, CHARINDEX(N':', @text) + 1, 1) = N' '
+        SET @text = LTRIM(SUBSTRING(@text, CHARINDEX(N':', @text) + 1, 50));
+    RETURN @text;
+END;
+GO
+
 CREATE OR ALTER VIEW dbo.V_Autoreport_DropdownValues
 AS
 WITH runs AS (
@@ -405,10 +421,16 @@ WITH runs AS (
     WHERE LAUFKENNUNG IS NOT NULL AND LAUF_KW IS NOT NULL
     GROUP BY AnalyseZeitpunkt
 ),
-labelled AS (
+ranked AS (
+    -- Newest snapshot first; the index is the ranking, so the dropdowns need no 'Aktuelle Woche'
     SELECT AnalyseZeitpunkt, run_label,
-           CASE WHEN AnalyseZeitpunkt = MAX(AnalyseZeitpunkt) OVER () THEN 1 ELSE 0 END AS is_latest
+           CAST(ROW_NUMBER() OVER (ORDER BY AnalyseZeitpunkt DESC) AS INT) AS run_index
     FROM runs
+),
+labelled AS (
+    SELECT AnalyseZeitpunkt, run_index,
+           CAST(CONCAT(FORMAT(run_index, N'00'), N': ', run_label) AS NVARCHAR(50)) AS run_label
+    FROM ranked
 )
 SELECT CAST(b.brand_name AS NVARCHAR(200)) AS brand_name,
        CAST(NULL AS NVARCHAR(50)) AS report_week,
@@ -422,16 +444,7 @@ SELECT NULL, l.run_label, NULL, CAST(0 AS BIT), CAST(l.AnalyseZeitpunkt AS DATE)
 FROM labelled l
 UNION ALL
 SELECT NULL, NULL, l.run_label, CAST(0 AS BIT), CAST(l.AnalyseZeitpunkt AS DATE)
-FROM labelled l
-WHERE l.is_latest = 0
-UNION ALL
-SELECT NULL, CAST(CONCAT(N'Aktuelle Woche ', l.run_label) AS NVARCHAR(50)),
-       NULL, CAST(0 AS BIT), CAST(NULL AS DATE)
-FROM labelled l
-WHERE l.is_latest = 1
-UNION ALL
-SELECT NULL, CAST(N'Aktuelle Woche' AS NVARCHAR(50)), NULL, CAST(0 AS BIT), CAST(NULL AS DATE)
-WHERE NOT EXISTS (SELECT 1 FROM labelled WHERE is_latest = 1);
+FROM labelled l;
 GO
 
 -- Read-only verification queries; do not copy recipient data to validate deployment.
@@ -449,5 +462,5 @@ WHERE template_id = (SELECT id FROM control.T_Control_Autoreport_Templates
                      WHERE name = N'IDM Control Center Weekly') AND is_active = 1;
 SELECT name,type_desc FROM sys.objects
 WHERE name IN (N'V_Autoreport_Recipients',N'V_Autoreport_DropdownValues',
-               N'trg_Autoreport_Recipients_ResolveBrand');
+               N'fn_AutoreportRunLabel',N'trg_Autoreport_Recipients_ResolveBrand');
 GO
