@@ -180,15 +180,17 @@ def test_event_without_one_recipient_is_rejected_before_sending(handler, event):
 @pytest.fixture
 def graph(sendemail, monkeypatch):
     module = sendemail.send_email
-    calls, responses = [], []
+    calls, responses, sleeps = [], [], []
 
     def fake_open(method, url, headers, data):
         calls.append({"method": method, "url": url, "headers": headers, "data": data})
-        status, body = responses.pop(0)
-        return status, json.dumps(body).encode("utf-8") if body is not None else b""
+        status, body, *response_headers = responses.pop(0)
+        content = json.dumps(body).encode("utf-8") if body is not None else b""
+        return status, content, response_headers[0] if response_headers else {}
 
     monkeypatch.setattr(module, "_open", fake_open)
-    return module, calls, responses
+    monkeypatch.setattr(module.time, "sleep", sleeps.append)
+    return module, calls, responses, sleeps
 
 
 def _send(module, size):
@@ -196,7 +198,7 @@ def _send(module, size):
 
 
 def test_small_file_is_sent_with_send_mail_and_bcc(graph):
-    module, calls, responses = graph
+    module, calls, responses, _ = graph
     responses.append((202, None))
 
     _send(module, 10)
@@ -208,7 +210,7 @@ def test_small_file_is_sent_with_send_mail_and_bcc(graph):
 
 
 def test_large_file_uses_draft_upload_session_and_send(graph):
-    module, calls, responses = graph
+    module, calls, responses, _ = graph
     size = module.UPLOAD_CHUNK_SIZE + 5
     responses += [
         (201, {"id": "draft-1"}),
@@ -230,7 +232,7 @@ def test_large_file_uses_draft_upload_session_and_send(graph):
 
 
 def test_failed_large_upload_deletes_draft_and_does_not_send(graph):
-    module, calls, responses = graph
+    module, calls, responses, _ = graph
     responses += [
         (201, {"id": "draft-1"}),
         (403, {"error": {"code": "ErrorAccessDenied"}}),
@@ -242,3 +244,49 @@ def test_failed_large_upload_deletes_draft_and_does_not_send(graph):
 
     assert calls[-1]["method"] == "DELETE"
     assert not any(call["url"].endswith("/send") for call in calls)
+
+
+def _send_mail_calls(calls):
+    return [call for call in calls if call["url"].endswith("/sendMail")]
+
+
+@pytest.mark.parametrize("status", [504, 0])
+def test_send_mail_gateway_timeout_is_retried_once(graph, status):
+    module, calls, responses, sleeps = graph
+    responses += [(status, {"error": {"code": "UnknownError"}}), (202, None)]
+
+    _send(module, 10)
+
+    assert len(_send_mail_calls(calls)) == 2
+    assert sleeps == [module.UNCLEAR_RETRY_SECONDS]
+
+
+def test_send_mail_second_gateway_timeout_fails_without_third_attempt(graph):
+    module, calls, responses, _ = graph
+    responses += [(504, None), (504, None)]
+
+    with pytest.raises(RuntimeError, match="504"):
+        _send(module, 10)
+
+    assert len(_send_mail_calls(calls)) == 2
+
+
+def test_send_mail_throttling_honours_retry_after(graph):
+    module, calls, responses, sleeps = graph
+    responses += [(429, None, {"Retry-After": "7"}), (429, None, {"retry-after": "3"}), (202, None)]
+
+    _send(module, 10)
+
+    assert len(_send_mail_calls(calls)) == 3
+    assert sleeps == [7, 3]
+
+
+def test_send_mail_access_denied_is_not_retried(graph):
+    module, calls, responses, sleeps = graph
+    responses += [(403, {"error": {"code": "ErrorAccessDenied"}})]
+
+    with pytest.raises(RuntimeError, match="403"):
+        _send(module, 10)
+
+    assert len(calls) == 1
+    assert sleeps == []

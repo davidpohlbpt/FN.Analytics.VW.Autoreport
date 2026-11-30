@@ -307,16 +307,20 @@ docker push <account>.dkr.ecr.<region>.amazonaws.com/vw-autoreport:latest
 Function `vw-autoreport-sendemail`: Python 3.11, x86_64, handler
 `lambda_function.lambda_handler`. Put the files of `functions/vw-autoreport-sendemail`
 at the ZIP root. boto3 comes from the Lambda runtime and `pyodbc` from the layer. Use at
-least 1024 MB memory and a timeout of about 180 seconds; files up to Microsoft Graph's
-150 MB attachment limit are held in memory.
+least 1024 MB memory and a timeout of **240 seconds** (room for the `sendMail` retries);
+files up to Microsoft Graph's 150 MB attachment limit are held in memory.
 
 `lambda_handler` handles one recipient and calls the helpers in this order:
 
 1. Checks that the event has `recipient` and `recipient_id`.
 2. SSM `/AutoReport/<ACCOUNT>/tenant_id`, `client_id`, `client_secret`, `sender_email`.
 3. `get_token`, reads `s3_key` from `REPORT_BUCKET`, then `send_email`. Files below 3 MB
-   use Graph `sendMail` directly; larger files use a draft, an upload session in 3 MB
-   chunks and then send the draft.
+   use Graph `sendMail` directly (needs only `Mail.Send`); larger files use a draft, an
+   upload session in 3 MB chunks and then send the draft (needs `Mail.ReadWrite`).
+   `sendMail` is retried on 429 (up to 2×, `Retry-After`) and once on 502/503/504 or a
+   network timeout (after 15 s). After a 504 Exchange may already have sent the mail, so
+   the single retry can rarely cause a duplicate; this is accepted over a missing report.
+   Other errors (e.g. 400, 403) are not retried.
 4. `reset_recipientlist`: `send_now = 0` for `recipient_id`.
 5. `finish_run`: status `sent` in `T_Control_Autoreport_Runs` for `recipient_id` and `run_id`.
 6. `delete_file`: deletes the event's `bucket`/`s3_key`.
