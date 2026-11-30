@@ -28,7 +28,7 @@ EventBridge (every 5 min, input {})
 |---|---|---|---|---|
 | Detect | `lambda_handler` (ZIP, `functions/vw-autoreport-detect.py`) | `{}` | starts the Step Function with `{"has_requests", "count", "requests": [{"template_id", "brand", "current_period", "reference_period", "recipients", "recipient_ids", "run_id"}]}` | run log rows `processing`; identical requests already processing are skipped |
 | Render | `pptcreator.lambdas.render.handler` | one Step Functions request, or a hand-written one (`deployment/events/render_request.json`); template and KPI mappings are read from the control tables | `{"recipient", "recipient_id", "run_id", "brand", "bucket", "s3_key", "file_name", "email_subject"}` | deck in S3; run log `rendered`/`failed`; raises on failure |
-| SendEmail | `lambda_function.lambda_handler` (ZIP, `functions/vw-autoreport-sendemail`) | the render output | `{"statusCode": 200, "body"}` | Graph BCC mail (draft + send, transient errors retried); then `send_now = 0`, run log `sent`, generated report deleted. On send failure: `send_now = 0`, run log `failed`, report kept, SNS alert, raises |
+| SendEmail | `lambda_function.lambda_handler` (ZIP, `functions/vw-autoreport-sendemail`) | the render output | `{"statusCode": 200, "body"}` | Graph BCC mail; then `send_now = 0`, run log `sent`, generated report deleted. On send failure: run log `failed`, `send_now` and report kept, raises |
 | all-in-one | `pptcreator.lambda_handler.handler` | `{"mode": "adhoc"\|"manual", ...}` | summary per deck | render only, for local runs; no e-mail |
 
 The render output is exactly the event read by `vw-autoreport-sendemail`. The Step
@@ -307,38 +307,24 @@ docker push <account>.dkr.ecr.<region>.amazonaws.com/vw-autoreport:latest
 Function `vw-autoreport-sendemail`: Python 3.11, x86_64, handler
 `lambda_function.lambda_handler`. Put the files of `functions/vw-autoreport-sendemail`
 at the ZIP root. boto3 comes from the Lambda runtime and `pyodbc` from the layer. Use at
-least 1024 MB memory and a timeout of **300 seconds**: Graph retries need up to about four
-minutes in the worst case, and files up to Microsoft Graph's 150 MB attachment limit are
-held in memory. The retries stop 45 seconds (`CLEANUP_RESERVE_SECONDS`) before the Lambda
-timeout so the failure is still written; a shorter timeout only means fewer retries.
+least 1024 MB memory and a timeout of about 180 seconds; files up to Microsoft Graph's
+150 MB attachment limit are held in memory.
 
 `lambda_handler` handles one recipient and calls the helpers in this order:
 
 1. Checks that the event has `recipient` and `recipient_id`.
 2. SSM `/AutoReport/<ACCOUNT>/tenant_id`, `client_id`, `client_secret`, `sender_email`.
-3. `get_token`, reads `s3_key` from `REPORT_BUCKET`, then `send_email`. Every mail is a
-   draft: files below 3 MB are attached when the draft is created, larger files are
-   uploaded in 3 MB chunks; then the draft is sent. `sendMail` is not used, because after
-   an unclear answer it cannot tell whether the mail went out.
+3. `get_token`, reads `s3_key` from `REPORT_BUCKET`, then `send_email`. Files below 3 MB
+   use Graph `sendMail` directly; larger files use a draft, an upload session in 3 MB
+   chunks and then send the draft.
 4. `reset_recipientlist`: `send_now = 0` for `recipient_id`.
 5. `finish_run`: status `sent` in `T_Control_Autoreport_Runs` for `recipient_id` and `run_id`.
 6. `delete_file`: deletes the event's `bucket`/`s3_key`.
 
-Graph errors 429, 500, 502, 503, 504 and network timeouts are retried up to 3 times per
-step (`Retry-After`, else 5 s / 20 s backoff). After an unclear answer to the final send
-(e.g. the 30-second gateway timeout 504), the draft is checked first: if it is gone (404)
-or no longer a draft, the mail was sent and is not sent again. It is only sent again when
-every check confirms it is still a draft; if the state stays unclear (check fails, or no
-time left), the run fails with "unclear whether the mail went out, check the sender's Sent
-Items before resending". Other errors (400, 401, 403) fail at once. No Graph call runs past
-the deadline. On a final failure the draft is deleted.
-
-If the event is incomplete or sending fails, `send_now` is set to `0`, `finish_run`
-writes `failed` (with the error) when `recipient_id` is known, an SNS alert
-"VW Autoreport: email send failed" is published, the report stays in S3 and the error is
-raised. To resend, set `send_now = 1` again. If the database update fails after the mail
-was sent, the error is raised and the report is kept; `send_now` may then still be `1`,
-so check the row before the next poll.
+If the event is incomplete or sending fails, `finish_run` writes `failed` when
+`recipient_id` is known, `send_now` and the report stay, and the error is raised. If the
+database update fails after the mail was sent, the error is raised and the report is
+kept; `send_now` may then still be `1`, so check the row before the next poll.
 
 Environment variables:
 
@@ -379,11 +365,9 @@ Step Functions Map item:
 }
 ```
 
-Do not configure automatic retries for `SendEmail` (other than
-`Lambda.TooManyRequestsException`, where the function never ran): a rerun creates a new
-draft and loses the "was it sent?" check, so it could send the mail twice. The Lambda
-retries Graph itself. Render writes its own `failed` status, so no separate record step
-is needed.
+Do not configure automatic retries for `SendEmail`: a network error on the final Graph
+send call can mean the mail was delivered, so a retry could send it twice. Render writes
+its own `failed` status, so no separate record step is needed.
 
 Microsoft Graph:
 

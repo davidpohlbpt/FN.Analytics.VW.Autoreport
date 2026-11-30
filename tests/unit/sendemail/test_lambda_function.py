@@ -83,11 +83,10 @@ def handler(sendemail, monkeypatch):
     module = sendemail.lambda_function
     state = {"aws": FakeAws(), "connections": [], "sent": [], "send_error": None}
 
-    def send_email(*args, deadline=None):
+    def send_email(*args):
         if state["send_error"]:
             raise state["send_error"]
         state["sent"].append(args)
-        state["deadline"] = deadline
 
     def get_pyodbc_connection(ssm_client, param, time_out):
         connection = FakeConnection()
@@ -181,46 +180,35 @@ def test_event_without_one_recipient_is_rejected_before_sending(handler, event):
 @pytest.fixture
 def graph(sendemail, monkeypatch):
     module = sendemail.send_email
-    calls, responses, sleeps = [], [], []
+    calls, responses = [], []
 
-    def fake_open(method, url, headers, data, timeout):
-        calls.append({"method": method, "url": url, "headers": headers, "data": data, "timeout": timeout})
-        status, body, *response_headers = responses.pop(0)
-        content = json.dumps(body).encode("utf-8") if body is not None else b""
-        return status, content, response_headers[0] if response_headers else {}
+    def fake_open(method, url, headers, data):
+        calls.append({"method": method, "url": url, "headers": headers, "data": data})
+        status, body = responses.pop(0)
+        return status, json.dumps(body).encode("utf-8") if body is not None else b""
 
     monkeypatch.setattr(module, "_open", fake_open)
-    monkeypatch.setattr(module.time, "sleep", sleeps.append)
-    return module, calls, responses, sleeps
+    return module, calls, responses
 
 
-def _send(module, size, deadline=None):
-    module.send_email(
-        ["a@example.com"], "token", b"x" * size, "deck.pptx", "sender@example.com", "<p>Hi</p>", "Report",
-        deadline=deadline,
-    )
+def _send(module, size):
+    module.send_email(["a@example.com"], "token", b"x" * size, "deck.pptx", "sender@example.com", "<p>Hi</p>", "Report")
 
 
-def _sends(calls):
-    return [call for call in calls if call["url"].endswith("/send")]
-
-
-def test_small_file_is_sent_as_draft_with_inline_attachment_and_bcc(graph):
-    module, calls, responses, _ = graph
-    responses += [(201, {"id": "draft-1"}), (202, None)]
+def test_small_file_is_sent_with_send_mail_and_bcc(graph):
+    module, calls, responses = graph
+    responses.append((202, None))
 
     _send(module, 10)
 
     body = json.loads(calls[0]["data"])
-    assert calls[0]["url"].endswith("/users/sender@example.com/messages")
-    assert body["bccRecipients"] == [{"emailAddress": {"address": "a@example.com"}}]
-    assert body["attachments"][0]["name"] == "deck.pptx"
-    assert calls[1]["url"].endswith("/messages/draft-1/send")
-    assert not any(call["url"].endswith("/sendMail") for call in calls)
+    assert calls[0]["url"].endswith("/users/sender@example.com/sendMail")
+    assert body["message"]["bccRecipients"] == [{"emailAddress": {"address": "a@example.com"}}]
+    assert body["message"]["attachments"][0]["name"] == "deck.pptx"
 
 
 def test_large_file_uses_draft_upload_session_and_send(graph):
-    module, calls, responses, _ = graph
+    module, calls, responses = graph
     size = module.UPLOAD_CHUNK_SIZE + 5
     responses += [
         (201, {"id": "draft-1"}),
@@ -232,7 +220,6 @@ def test_large_file_uses_draft_upload_session_and_send(graph):
 
     _send(module, size)
 
-    assert "attachments" not in json.loads(calls[0]["data"])
     uploads = [call for call in calls if call["method"] == "PUT"]
     assert [call["headers"]["Content-Range"] for call in uploads] == [
         f"bytes 0-{module.UPLOAD_CHUNK_SIZE - 1}/{size}",
@@ -243,7 +230,7 @@ def test_large_file_uses_draft_upload_session_and_send(graph):
 
 
 def test_failed_large_upload_deletes_draft_and_does_not_send(graph):
-    module, calls, responses, _ = graph
+    module, calls, responses = graph
     responses += [
         (201, {"id": "draft-1"}),
         (403, {"error": {"code": "ErrorAccessDenied"}}),
@@ -254,170 +241,4 @@ def test_failed_large_upload_deletes_draft_and_does_not_send(graph):
         _send(module, module.SMALL_FILE_LIMIT)
 
     assert calls[-1]["method"] == "DELETE"
-    assert _sends(calls) == []
-
-
-def test_gateway_timeout_on_create_is_retried(graph):
-    module, calls, responses, sleeps = graph
-    responses += [(504, {"error": {"code": "UnknownError"}}), (201, {"id": "draft-1"}), (202, None)]
-
-    _send(module, 10)
-
-    assert [call["method"] for call in calls] == ["POST", "POST", "POST"]
-    assert len(_sends(calls)) == 1
-    assert sleeps == [module.BACKOFF_SECONDS[0]]
-
-
-def test_unclear_send_is_not_repeated_when_the_draft_is_gone(graph):
-    module, calls, responses, _ = graph
-    responses += [(201, {"id": "draft-1"}), (504, None), (404, None)]
-
-    _send(module, 10)
-
-    assert len(_sends(calls)) == 1
-    assert calls[-1]["method"] == "GET"
-
-
-def test_unclear_send_is_not_repeated_when_the_message_is_no_draft_anymore(graph):
-    module, calls, responses, _ = graph
-    responses += [(201, {"id": "draft-1"}), (0, None), (200, {"isDraft": False})]
-
-    _send(module, 10)
-
-    assert len(_sends(calls)) == 1
-
-
-def test_unclear_send_of_a_still_unsent_draft_is_repeated(graph):
-    module, calls, responses, _ = graph
-    still_draft = [(200, {"isDraft": True})] * len(module.SEND_CHECK_DELAYS)
-    responses += [(201, {"id": "draft-1"}), (504, None), *still_draft, (202, None)]
-
-    _send(module, 10)
-
-    assert len(_sends(calls)) == 2
-    assert not any(call["method"] == "DELETE" for call in calls)
-
-
-def test_throttled_send_honours_retry_after_without_status_check(graph):
-    module, calls, responses, sleeps = graph
-    responses += [(201, {"id": "draft-1"}), (429, None, {"Retry-After": "7"}), (202, None)]
-
-    _send(module, 10)
-
-    assert [call["method"] for call in calls] == ["POST", "POST", "POST"]
-    assert sleeps == [7]
-
-
-def test_client_error_is_not_retried_and_the_draft_is_deleted(graph):
-    module, calls, responses, sleeps = graph
-    responses += [(201, {"id": "draft-1"}), (400, {"error": {"code": "ErrorInvalidRecipients"}}), (204, None)]
-
-    with pytest.raises(RuntimeError, match="400"):
-        _send(module, 10)
-
-    assert len(_sends(calls)) == 1
-    assert calls[-1]["method"] == "DELETE"
-    assert sleeps == []
-
-
-def test_send_gives_up_after_max_attempts_and_deletes_the_draft(graph):
-    module, calls, responses, _ = graph
-    still_draft = [(200, {"isDraft": True})] * len(module.SEND_CHECK_DELAYS)
-    responses += [(201, {"id": "draft-1"})]
-    responses += [(504, None), *still_draft] * module.MAX_ATTEMPTS
-    responses += [(204, None)]
-
-    with pytest.raises(RuntimeError, match="504"):
-        _send(module, 10)
-
-    assert len(_sends(calls)) == module.MAX_ATTEMPTS
-    assert calls[-1]["method"] == "DELETE"
-
-
-def test_no_retry_and_capped_timeout_when_the_deadline_is_near(graph):
-    module, calls, responses, sleeps = graph
-    responses += [(504, None)]
-
-    with pytest.raises(RuntimeError, match="504"):
-        _send(module, 10, deadline=module.time.monotonic() + 20)
-
-    assert len(calls) == 1
-    assert calls[0]["timeout"] <= 20
-    assert sleeps == []
-
-
-def test_no_graph_call_starts_after_the_deadline(graph):
-    module, calls, responses, _ = graph
-
-    with pytest.raises(RuntimeError, match="no time left"):
-        _send(module, 10, deadline=module.time.monotonic() - 1)
-
-    assert calls == []
-
-
-def test_unclear_send_with_unclear_status_check_is_not_repeated(graph):
-    module, calls, responses, _ = graph
-    responses += [(201, {"id": "draft-1"}), (504, None), (200, {"isDraft": True}), (503, None), (204, None)]
-
-    with pytest.raises(RuntimeError, match="Sent Items"):
-        _send(module, 10)
-
-    assert len(_sends(calls)) == 1
-    assert calls[-1]["method"] == "DELETE"
-    assert calls[-1]["timeout"] == module.DELETE_TIMEOUT
-
-
-def test_unclear_send_without_time_for_the_status_check_is_not_repeated(graph):
-    module, calls, responses, sleeps = graph
-    responses += [(201, {"id": "draft-1"}), (504, None), (204, None)]
-    # Enough time for a retry (backoff + request), too little for the first status check
-    deadline = module.time.monotonic() + module.BACKOFF_SECONDS[0] + module.MIN_REQUEST_SECONDS + 1
-
-    with pytest.raises(RuntimeError, match="Sent Items"):
-        _send(module, 10, deadline=deadline)
-
-    assert len(_sends(calls)) == 1
-    assert sleeps == []
-
-
-def test_failed_chunk_resumes_where_the_upload_session_stands(graph):
-    module, calls, responses, _ = graph
-    size = module.UPLOAD_CHUNK_SIZE + 5
-    responses += [
-        (201, {"id": "draft-1"}),
-        (201, {"uploadUrl": "https://outlook.office.com/upload"}),
-        (200, {"nextExpectedRanges": [f"{module.UPLOAD_CHUNK_SIZE}-"]}),
-        (503, None),
-        (200, {"nextExpectedRanges": [f"{module.UPLOAD_CHUNK_SIZE}-"]}),
-        (201, None),
-        (202, None),
-    ]
-
-    _send(module, size)
-
-    uploads = [call["headers"]["Content-Range"] for call in calls if call["method"] == "PUT"]
-    second = f"bytes {module.UPLOAD_CHUNK_SIZE}-{size - 1}/{size}"
-    assert uploads == [f"bytes 0-{module.UPLOAD_CHUNK_SIZE - 1}/{size}", second, second]
-    assert len(_sends(calls)) == 1
-
-
-def test_handler_passes_a_deadline_before_the_lambda_timeout(handler):
-    module, state = handler
-    context = types.SimpleNamespace(get_remaining_time_in_millis=lambda: 300_000)
-
-    before = module.time.monotonic()
-    module.lambda_handler(_event(), context)
-
-    assert before + 300 - module.CLEANUP_RESERVE_SECONDS <= state["deadline"] <= before + 300
-
-
-def test_send_failure_alert_names_recipient_and_error(handler):
-    module, state = handler
-    state["send_error"] = RuntimeError("Email sent failed: 504")
-
-    with pytest.raises(RuntimeError):
-        module.lambda_handler(_event(), None)
-
-    alert = state["aws"].alerts[0]
-    assert alert["Subject"] == "VW Autoreport: email send failed"
-    assert "recipient id 7" in alert["Message"] and "504" in alert["Message"]
+    assert not any(call["url"].endswith("/send") for call in calls)
