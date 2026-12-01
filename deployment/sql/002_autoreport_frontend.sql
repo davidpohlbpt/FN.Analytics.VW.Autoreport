@@ -45,10 +45,10 @@ IF EXISTS (SELECT 1 FROM IdentityServer.dbo.T_CONTROL_GenericHeaderBar WHERE Hea
    OR EXISTS (SELECT 1 FROM dbo.T_CONTROL_Report WHERE ReportID = 950)
    OR EXISTS (SELECT 1 FROM dbo.T_CONTROL_Report_DataSource WHERE ReportDataSourceID IN (9501,9502))
    OR EXISTS (SELECT 1 FROM dbo.T_CONTROL_Report_DataSourceColumns WHERE ReportDataSourceColumnsID BETWEEN 950100 AND 950204)
-   OR EXISTS (SELECT 1 FROM dbo.T_CONTROL_Layout_Tiles WHERE TileID IN (9501,9502))
+   OR EXISTS (SELECT 1 FROM dbo.T_CONTROL_Layout_Tiles WHERE TileID IN (9501,9502,9503))
    OR EXISTS (SELECT 1 FROM dbo.T_CONTROL_Layout_Table WHERE TableID = 9501)
-   OR EXISTS (SELECT 1 FROM dbo.T_CONTROL_Layout_Text WHERE TextId = 9501)
-   OR EXISTS (SELECT 1 FROM dbo.T_CONTROL_Layout_TileOption WHERE TileID IN (9501,9502))
+   OR EXISTS (SELECT 1 FROM dbo.T_CONTROL_Layout_Text WHERE TextId IN (9501,9503))
+   OR EXISTS (SELECT 1 FROM dbo.T_CONTROL_Layout_TileOption WHERE TileID IN (9501,9502,9503))
     THROW 50103, 'One or more reserved AutoReport frontend IDs are already in use; reconcile before deployment.', 1;
 
 SET XACT_ABORT ON;
@@ -131,14 +131,16 @@ INSERT INTO dbo.T_CONTROL_Layout_Tiles
 VALUES
     (9501, N'AutoReportRecipients_Main_Info', 1, 1, N'TN_AutoReportRecipients_Main_Info_Titel',
      NULL, N'grid-item-heavier', NULL, NULL, 950, NULL, 7),
-    (9502, N'AutoReportRecipients_Main_Table', 2, 1, N'TN_AutoReportRecipients_Main_Table_Titel',
+    (9503, N'AutoReportRecipients_Main_Picture', 2, 1, N'TN_AutoReportRecipients_Main_Picture_Titel',
+     N'TN_Helptext_AutoReportRecipients_Main_Picture', N'grid-item-heavier', NULL, NULL, 950, NULL, 7),
+    (9502, N'AutoReportRecipients_Main_Table', 3, 1, N'TN_AutoReportRecipients_Main_Table_Titel',
      N'TN_Helptext_AutoReportRecipients_Main_Table', N'grid-item-tallest', NULL, NULL, 950, 9501, 2);
 SET IDENTITY_INSERT dbo.T_CONTROL_Layout_Tiles OFF;
 
 SET IDENTITY_INSERT dbo.T_CONTROL_Layout_Text ON;
 INSERT INTO dbo.T_CONTROL_Layout_Text (TextId, TileID, Content)
-VALUES (9501, 9501, N'TN_AutoReportRecipients_Main_Info
-<div align="left"><img alt="Not Found" src="https://volkswagen-net.de/wikis/download/attachments/2755133687/VW_autoreport_tutorial_DE.png?version=1&modificationDate=1795439797000&api=v2" width="75%" height="75%">
+VALUES (9501, 9501, N'TN_AutoReportRecipients_Main_Info'),
+       (9503, 9503, N'<div align="left"><img alt="Not Found" src="https://volkswagen-net.de/wikis/download/attachments/2755133687/VW_autoreport_tutorial_DE2.png?version=1&modificationDate=1796059310000&api=v2" width="50%" height="50%"></div>
 <p><br></p>');
 SET IDENTITY_INSERT dbo.T_CONTROL_Layout_Text OFF;
 
@@ -188,6 +190,10 @@ VALUES
     (N'DE', N'TN_AutoReportRecipients_Main_Info_Titel', N'Information'),
     (N'EN', N'TN_AutoReportRecipients_Main_Table_Titel', N'Auto Report Configuration'),
     (N'DE', N'TN_AutoReportRecipients_Main_Table_Titel', N'Auto Report Konfiguration'),
+    (N'EN', N'TN_AutoReportRecipients_Main_Picture_Titel', N'Tutorial to configure the auto report'),
+    (N'DE', N'TN_AutoReportRecipients_Main_Picture_Titel', N'Anleitung zum Anlegen einer neuen Konfiguration'),
+    (N'EN', N'TN_Helptext_AutoReportRecipients_Main_Picture', N'Step for step instruction to add a new row and to receive the configured auto report'),
+    (N'DE', N'TN_Helptext_AutoReportRecipients_Main_Picture', N'Schritt für Schritt Anleitung zum Anlegen einer neuen Zeile und zum Anfordern eines Auto Reports'),
     (N'EN', N'TN_Helptext_AutoReportRecipients_Main_Table', N'Brand, reporting week and comparison week must be chosen from the allowed values.'),
     (N'DE', N'TN_Helptext_AutoReportRecipients_Main_Table', N'Marke, Berichtswoche und Vergleichswoche müssen aus den erlaubten Werten gewählt werden.'),
     (N'EN', N'TN_AutoReportRecipients_Main_Info', N'<p><br></p>
@@ -258,7 +264,7 @@ GO
 -- A duplicate here breaks loading and saving rows in the frontend (HTTP 500).
 SELECT TileID, OptionID, COUNT(*) AS row_count
 FROM dbo.T_CONTROL_Layout_TileOption
-WHERE TileID IN (9501, 9502)
+WHERE TileID IN (9501, 9502, 9503)
 GROUP BY TileID, OptionID
 HAVING COUNT(*) > 1;
 GO
