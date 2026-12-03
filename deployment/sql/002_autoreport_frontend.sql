@@ -140,7 +140,7 @@ SET IDENTITY_INSERT dbo.T_CONTROL_Layout_Tiles OFF;
 SET IDENTITY_INSERT dbo.T_CONTROL_Layout_Text ON;
 INSERT INTO dbo.T_CONTROL_Layout_Text (TextId, TileID, Content)
 VALUES (9501, 9501, N'TN_AutoReportRecipients_Main_Info'),
-       (9503, 9503, N'<div align="left"><img alt="Not Found" src="https://volkswagen-net.de/wikis/download/attachments/2755133687/VW_autoreport_tutorial_DE2.png?version=1&modificationDate=1796059310000&api=v2" width="50%" height="50%"></div>
+       (9503, 9503, N'<div align="left"><img alt="Not Found" src="https://volkswagen-net.de/wikis/download/attachments/2755133687/VW_auto_tutorial_DE1.png?version=1&modificationDate=1796133562932&api=v2" width="63%" height="50%"></div>
 <p><br></p>');
 SET IDENTITY_INSERT dbo.T_CONTROL_Layout_Text OFF;
 
@@ -197,32 +197,75 @@ VALUES
     (N'EN', N'TN_Helptext_AutoReportRecipients_Main_Table', N'Brand, reporting week and comparison week must be chosen from the allowed values.'),
     (N'DE', N'TN_Helptext_AutoReportRecipients_Main_Table', N'Marke, Berichtswoche und Vergleichswoche müssen aus den erlaubten Werten gewählt werden.'),
     (N'EN', N'TN_AutoReportRecipients_Main_Info', N'<p><br></p>
+
     <big>
-    <p>Using this table, you can request a <strong>Control Center report for a specific reporting week and purchasing organization</strong>. Each user can configure their report individually and will receive it <strong>by email within five minutes</strong>.</p>
+
+    <p>Using this table, you can request a <strong>Control Center report for a specific reporting week and purchasing organization</strong>. Each user can configure the report individually and will receive it <strong>by email within five minutes</strong>.</p>
+
     <br>
-    <p>If you would like to create a new entry or edit an existing one, follow these three steps:</p>
+
+    <p>To create a new entry or edit an existing entry, follow these three steps:</p>
+
     <br>
-    <p><strong>Step 1:</strong> Use the button in the top-right corner to switch to <strong>Edit Mode</strong>.</p>
-    <p><strong>Step 2:</strong> Use the <strong>plus icon</strong> to create a new entry or edit an existing one. Enter your email address and select the purchasing organization, reporting week, and comparison week. Then activate <strong>“Request Report”</strong> and save your changes.</p>
-    <p><strong>Step 3:</strong> Check that your information is correct and that <strong>“Request Report”</strong> is activated. The report will be sent by email within approximately five minutes. After the report has been sent, the request will automatically be reset and the date under <strong>“Last Sent”</strong> will be updated.</p>
+
+    <p><strong>Step 1:</strong></p>
+
+    <p>Use the button in the top-right corner to switch to <strong>Edit Mode</strong>.</p>
+
     <br>
+
+    <p><strong>Step 2:</strong></p>
+
+    <p>Use the <strong>plus icon</strong> to add a new row or edit an existing entry. Enter your <strong>email address</strong> and select the <strong>purchasing organization, reporting week, comparison week, and language</strong>.</p>
+
+    <br>
+
+    <p><strong>Step 3:</strong></p>
+
+    <p>Activate <strong>“Request Report”</strong> and <strong>save</strong> the configuration using the <strong>save icon</strong> in the top-right corner. You should then see your configured entry with a check mark under <strong>“Request Report”</strong>. The report will be sent by email within approximately <strong>five minutes</strong>. Once the report has been successfully sent, the request will be reset automatically and the date under <strong>“Last Sent”</strong> will be updated.</p>
+
+    <br>
+
     <p><strong>Note:</strong> Please only edit your own entries.</p>
+
     </big>
+
     <p><br></p>
+
     <h3><br></h3>'),
     (N'DE', N'TN_AutoReportRecipients_Main_Info', N'<p><br></p>
+
     <big>
+
     <p>Über diese Tabelle können Sie eine <strong>Control-Center-Auswertung für eine bestimmte Berichtswoche und Einkaufsorganisation anfordern</strong>. Jeder Nutzer kann seine Auswertung individuell konfigurieren und erhält den Bericht <strong>innerhalb von fünf Minuten per E-Mail</strong>.</p>
+
     <br>
+
     <p>Wenn Sie einen neuen Eintrag anlegen oder einen bestehenden Eintrag bearbeiten möchten, folgen Sie diesen drei Schritten:</p>
+
     <br>
-    <p><strong>Schritt 1:</strong> Wechseln Sie über die Schaltfläche oben rechts in den <strong>Editier-Modus</strong>.</p>
-    <p><strong>Schritt 2:</strong> Legen Sie über das <strong>Plus-Symbol</strong> einen neuen Eintrag an oder bearbeiten Sie einen bestehenden Eintrag. Geben Sie Ihre E-Mail-Adresse ein und wählen Sie die Einkaufsorganisation, Berichtswoche und Vergleichswoche aus. Aktivieren Sie anschließend <strong>„Auswertung anfordern“</strong> und speichern Sie Ihre Änderungen.</p>
-    <p><strong>Schritt 3:</strong> Prüfen Sie, ob Ihre Angaben korrekt sind und <strong>„Auswertung anfordern“</strong> aktiviert ist. Der Bericht wird innerhalb von etwa fünf Minuten per E-Mail versendet. Nach dem Versand wird die Anforderung automatisch zurückgesetzt und das Datum unter <strong>„Letzter Versand“</strong> aktualisiert.</p>
+
+    <p><strong>Schritt 1:</strong></p>
+    <p>Wechseln Sie über die Schaltfläche oben rechts in den <strong>Editier-Modus</strong>.</p>
+
     <br>
+
+    <p><strong>Schritt 2:</strong></p>
+    <p>Fügen Sie über das <strong>Plus-Symbol</strong> eine neue Zeile hinzu oder bearbeiten Sie einen bestehenden Eintrag. Geben Sie Ihre <strong>E-Mail-Adresse</strong> ein und wählen Sie <strong>Einkaufsorganisation, Berichtswoche, Vergleichswoche und Sprache</strong> aus.</p>
+
+    <br>
+
+    <p><strong>Schritt 3:</strong></p>
+    <p>Aktivieren Sie <strong>„Auswertung anfordern“</strong> und <strong>speichern </strong> Sie die Konfiguration über das <strong>Speichern-Symbol</strong> oben rechts. Anschließend sollten sie Ihren Konfigurierten Eintrag sehen mit einem Haken bei Auswertung anfordern. Der Bericht wird anschließend innerhalb von etwa <strong>fünf Minuten</strong> per E-Mail versendet. Nach erfolgreichem Versand wird die Anforderung automatisch zurückgesetzt und das Datum unter <strong>„Letzter Versand“</strong> aktualisiert.</p>
+
+    <br>
+
     <p><strong>Hinweis:</strong> Bitte bearbeiten Sie nur Ihre eigenen Einträge.</p>
+
     </big>
+
     <p><br></p>
+
     <h3><br></h3>'),
     (N'EN', N'TN_Brand', N'Purchasing organization'),
     (N'DE', N'TN_Brand', N'Einkaufsorganisation'),
