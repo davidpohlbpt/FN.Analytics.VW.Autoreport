@@ -193,6 +193,8 @@ CREATE TABLE control.T_Control_Autoreport_KpiMetrics (
     label                     NVARCHAR(50)  NULL,
     explanation_text_de       NVARCHAR(500) NULL,
     explanation_text_en       NVARCHAR(500) NULL,
+    additional_explanation_text_de NVARCHAR(1000) NULL,
+    additional_explanation_text_en NVARCHAR(1000) NULL,
     showed_bkas_de            NVARCHAR(200) NULL,
     showed_bkas_en            NVARCHAR(200) NULL,
     is_active                 BIT           NOT NULL CONSTRAINT DF_Autoreport_KpiMetrics_Active DEFAULT 1,

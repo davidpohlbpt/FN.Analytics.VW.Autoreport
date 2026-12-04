@@ -69,6 +69,12 @@ IF COL_LENGTH(N'control.T_Control_Autoreport_KpiMetrics', N'showed_bkas') IS NOT
     EXEC sp_rename N'control.T_Control_Autoreport_KpiMetrics.showed_bkas', N'showed_bkas_de', N'COLUMN';
 IF COL_LENGTH(N'control.T_Control_Autoreport_KpiMetrics', N'explanation_text_en') IS NULL
     ALTER TABLE control.T_Control_Autoreport_KpiMetrics ADD explanation_text_en NVARCHAR(500) NULL;
+-- 005_autoreport_kpi_explanation2.sql adds these as well; kept here so a fresh 001 -> 002 -> 003
+-- chain already has them when the English texts are written below.
+IF COL_LENGTH(N'control.T_Control_Autoreport_KpiMetrics', N'additional_explanation_text_de') IS NULL
+    ALTER TABLE control.T_Control_Autoreport_KpiMetrics ADD additional_explanation_text_de NVARCHAR(1000) NULL;
+IF COL_LENGTH(N'control.T_Control_Autoreport_KpiMetrics', N'additional_explanation_text_en') IS NULL
+    ALTER TABLE control.T_Control_Autoreport_KpiMetrics ADD additional_explanation_text_en NVARCHAR(1000) NULL;
 IF COL_LENGTH(N'control.T_Control_Autoreport_KpiMetrics', N'showed_bkas_en') IS NULL
     ALTER TABLE control.T_Control_Autoreport_KpiMetrics ADD showed_bkas_en NVARCHAR(200) NULL;
 

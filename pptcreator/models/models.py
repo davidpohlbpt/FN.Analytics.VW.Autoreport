@@ -212,6 +212,13 @@ class AutoreportKpiMetrics(DeclarativeBase):
     explanation_text_en: Mapped[str | None] = mapped_column(sa.String(500))
     """Same for English decks"""
 
+    additional_explanation_text_de: Mapped[str | None] = mapped_column(sa.String(1000))
+    """Text of the template's {kpi_explanation2} token: a longer per-KPI note next to the value
+    explanation (German deck); empty -> the shape is removed, so only configured KPIs show it"""
+
+    additional_explanation_text_en: Mapped[str | None] = mapped_column(sa.String(1000))
+    """Same for English decks; no fallback to the German text on purpose (must be written)"""
+
     showed_bkas_de: Mapped[str | None] = mapped_column(sa.String(200))
     """Data source wording for the template's {showed_Bkas} token (German deck)"""
 

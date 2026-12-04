@@ -91,6 +91,7 @@ def build_output_slides(
             slide["text_values"] = {
                 **text_values,
                 "kpi_explanation": _explanation(result),
+                "kpi_explanation2": _explanation2(result),
             }
         output_slides.extend(slides)
 
@@ -141,9 +142,10 @@ def _text_values(
     """Placeholders of the template's 'Targets' box, data source line and footnote.
 
     ``footnote`` is always present: an empty string blanks the token, so brands without a
-    footnote row never show a literal ``{footnote}`` on the slide. ``kpi_explanation`` is
-    added per slide by the caller (overview and COM slides). ``datenquelle_run`` is the current
-    snapshot's run, 'V01-B (46/2025)'; the week label when the source does not know it.
+    footnote row never show a literal ``{footnote}`` on the slide. ``kpi_explanation`` and
+    ``kpi_explanation2`` are added per slide by the caller (overview and COM slides).
+    ``datenquelle_run`` is the current snapshot's run, 'V01-B (46/2025)'; the week label when
+    the source does not know it.
     """
     run_label = result.current.run_label
     metric = result.definition.metric
@@ -201,6 +203,16 @@ def _explanation_text(result: KpiResult) -> str:
 def _explanation(result: KpiResult) -> str:
     text = _explanation_text(result)
     return f"{EXPLANATION_MARK} {text}" if text else ""
+
+
+def _explanation2(result: KpiResult) -> str:
+    """Longer per-KPI note of the ``{kpi_explanation2}`` token; plain text, no marker.
+
+    ``{kpi_explanation}`` keeps explaining the value ('* Anteil rote BKAs'), this text is an
+    additional sentence (e.g. what a red BKA is). Empty -> the shape is removed.
+    """
+    metric = result.definition.metric
+    return metric.additional_explanation_text if metric is not None else ""
 
 
 def _mark(result: KpiResult, value: str) -> str:

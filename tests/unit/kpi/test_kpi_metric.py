@@ -42,6 +42,8 @@ def _row(id_, key, metric_type, **kw):
         "denominator_columns": kw.get("den"), "label": kw.get("label"),
         "explanation_text_de": kw.get("text"), "showed_bkas_de": kw.get("showed_bkas"),
         "explanation_text_en": kw.get("text_en"), "showed_bkas_en": kw.get("showed_bkas_en"),
+        "additional_explanation_text_de": kw.get("text2"),
+        "additional_explanation_text_en": kw.get("text2_en"),
         "is_active": kw.get("active", True),
     }
 
@@ -103,3 +105,58 @@ def test_missing_table_means_no_metrics(data_repo):
     with data_repo.database.engine.begin() as con:
         con.exec_driver_sql("DROP TABLE IF EXISTS control.T_Control_Autoreport_KpiMetrics")
     assert load_kpi_metrics() == {}
+
+
+def test_additional_explanation_is_loaded_per_language_without_german_fallback(data_repo):
+    data_repo.database.create_all_tables()
+    data_repo.write_table(
+        model=AutoreportKpiMetrics,
+        df=pd.DataFrame([
+            _row(1, "rote_bka", "ratio", den="RedOver52", text="Anzahl rote BKAs",
+                 text_en="Number of red BKAs",
+                 text2="Rote BKAs sind BKAs mit mehr als 10 roten Wochen.",
+                 text2_en="Red BKAs have more than 10 red weeks."),
+            # German short explanation only: the English deck falls back, the additional text does not
+            _row(2, "bka_abgleichstatus", "percent", num="Rot", den="y", text="Anteil rote BKAs",
+                 text2="Nur deutsch."),
+        ]),
+    )
+
+    german = load_kpi_metrics("DE")
+    assert german["rote_bka"].additional_explanation_text == (
+        "Rote BKAs sind BKAs mit mehr als 10 roten Wochen."
+    )
+    assert german["bka_abgleichstatus"].additional_explanation_text == "Nur deutsch."
+
+    english = load_kpi_metrics("EN")
+    assert english["rote_bka"].additional_explanation_text == "Red BKAs have more than 10 red weeks."
+    assert english["bka_abgleichstatus"].additional_explanation_text == ""
+    # the short explanation still falls back to German, the additional one does not
+    assert english["bka_abgleichstatus"].explanation_text == "Anteil rote BKAs"
+
+
+def test_table_without_the_new_columns_still_loads_every_metric(data_repo, caplog):
+    """Code can ship before the migration: only {kpi_explanation2} stays empty."""
+    data_repo.database.create_all_tables()
+    data_repo.write_table(
+        model=AutoreportKpiMetrics,
+        df=pd.DataFrame([
+            _row(1, "rote_bka", "ratio", den="RedOver52", text="Anzahl rote BKAs"),
+        ]),
+    )
+    for column in ("additional_explanation_text_de", "additional_explanation_text_en"):
+        with data_repo.database.engine.begin() as con:
+            con.exec_driver_sql(
+                f"ALTER TABLE control.T_Control_Autoreport_KpiMetrics DROP COLUMN {column}"
+            )
+
+    metrics = load_kpi_metrics()
+
+    assert sorted(metrics) == ["rote_bka"]  # not silently empty
+    assert metrics["rote_bka"].explanation_text == "Anzahl rote BKAs"
+    assert metrics["rote_bka"].additional_explanation_text == ""
+    assert "additional_explanation_text" in caplog.text
+
+
+def test_missing_additional_explanation_defaults_to_empty():
+    assert KpiMetric(kpi_key="x", metric_type="count").additional_explanation_text == ""

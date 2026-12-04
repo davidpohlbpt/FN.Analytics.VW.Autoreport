@@ -3,7 +3,8 @@
 One row per KPI in ``T_Control_Autoreport_KpiMetrics`` describes the value in structured
 form (never as SQL): which columns of ``T_RESULT_Leitstand_Overview`` are summed for the
 numerator and the denominator, how the result is formatted, its label and the
-explanation shown on overview and COM slides (``{kpi_explanation}``).
+explanation shown on overview and COM slides (``{kpi_explanation}``), plus an optional
+longer note (``{kpi_explanation2}``) for KPIs that need more room.
 
 A KPI without an (active, valid) row, or a stage without the table, keeps the previous
 behaviour driven by ``T_Control_Autoreport_Mappings.average_label``.
@@ -49,6 +50,9 @@ class KpiMetric:
     """Prefix in front of the value, e.g. 'Ø'; may be empty."""
 
     explanation_text: str = ""
+
+    additional_explanation_text: str = ""
+    """Longer per-KPI note for the template's ``{kpi_explanation2}`` token; '' -> no shape."""
 
     showed_bkas: str = ""
 
@@ -119,13 +123,17 @@ def load_kpi_metrics(language: str = "DE") -> dict[str, KpiMetric]:
 
     ``explanation_text`` / ``showed_bkas`` come from the ``_de`` or ``_en`` column of the deck
     language; an empty English text falls back to the German one (logged).
+    ``additional_explanation_text`` has no fallback: an English deck shows nothing rather than
+    a German sentence. A stage whose table lacks that column yet is read without it (logged),
+    so the code can ship before the migration.
     """
     suffix = i18n.as_language(language).value.lower()
     try:
         rows = read_data(AutoreportKpiMetrics, ["is_active"], [True])
     except Exception as exc:  # stage without the KpiMetrics table (or not yet migrated by 003)
-        logging.warning(f"Could not read T_Control_Autoreport_KpiMetrics: {exc}")
-        return {}
+        rows = _read_without_additional_explanation(exc)
+        if rows is None:
+            return {}
     if rows is None or rows.empty:
         return {}
 
@@ -143,6 +151,10 @@ def load_kpi_metrics(language: str = "DE") -> dict[str, KpiMetric]:
                 denominator_columns=_columns(row.get("denominator_columns")),
                 label=_text(row.get("label")) or "",
                 explanation_text=_localized(row, "explanation_text", suffix),
+                additional_explanation_text=_text(
+                    row.get(f"additional_explanation_text_{suffix}")
+                )
+                or "",
                 showed_bkas=_localized(row, "showed_bkas", suffix),
             )
         except ValueError as exc:
@@ -154,6 +166,36 @@ def load_kpi_metrics(language: str = "DE") -> dict[str, KpiMetric]:
         metrics[key] = metric
     logging.info(f"KPI metrics configured for {sorted(metrics)}")
     return metrics
+
+
+def _additional_explanation_columns() -> tuple[str, ...]:
+    return ("additional_explanation_text_de", "additional_explanation_text_en")
+
+
+def _read_without_additional_explanation(exc: Exception) -> pd.DataFrame | None:
+    """Re-read the table without the ``additional_explanation_text_*`` columns.
+
+    ``read_data`` selects every column the model knows, so on a stage where the migration has
+    not run yet the whole read fails and every metric would silently fall back to
+    ``average_label``. Retry explicitly so only the new token stays empty. ``None`` when the
+    retry fails as well (then the table itself is unavailable, reported as before).
+    """
+    keep = [
+        column
+        for column in AutoreportKpiMetrics.__table__.columns.keys()
+        if column not in _additional_explanation_columns()
+    ]
+    try:
+        rows = read_data(AutoreportKpiMetrics, ["is_active"], [True], select_columns=keep)
+    except Exception:
+        logging.warning(f"Could not read T_Control_Autoreport_KpiMetrics: {exc}")
+        return None
+    logging.warning(
+        "Read T_Control_Autoreport_KpiMetrics without the additional_explanation_text columns "
+        f"({type(exc).__name__}); {{kpi_explanation2}} stays empty until "
+        "005_autoreport_kpi_explanation2.sql has run."
+    )
+    return rows
 
 
 def attach_metrics(kpis: list, metrics: dict[str, KpiMetric]) -> list:

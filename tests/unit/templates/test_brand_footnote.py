@@ -127,3 +127,9 @@ def test_empty_footnote_text_removes_the_shape(storage, cont):
 
     for slide in prs.slides:
         assert not any("{footnote}" in text for text in _texts(slide))
+
+
+def test_template_has_the_kpi_explanation2_token_on_both_slides():
+    prs = Presentation(TEMPLATE_DIR / TEMPLATE_NAME)
+    for slide in prs.slides:
+        assert any("{kpi_explanation2}" in text for text in _texts(slide))

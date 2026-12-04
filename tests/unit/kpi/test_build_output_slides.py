@@ -275,6 +275,47 @@ def test_kpi_explanation_on_overview_and_commodity_slides():
     assert {s["text_values"]["kpi_explanation"] for s in without_metric} == {""}
 
 
+def test_additional_explanation_reaches_kpi_explanation2_without_changing_values():
+    metric = dataclasses.replace(
+        PERCENT, additional_explanation_text="Rote BKAs sind BKAs mit mehr als 10 roten Wochen."
+    )
+    result = _metric_result(metric, {"BC": "50 %"}, {"BC": "30 %"})
+    slides = build_output_slides([result], template_slots=TEMPLATE_SLOTS)
+
+    assert [s["text_values"]["kpi_explanation2"] for s in slides] == [
+        "Rote BKAs sind BKAs mit mehr als 10 roten Wochen."
+    ] * 2
+    # the value marker and the value explanation stay as they are
+    assert slides[0]["charts"]["Chart 2"]["headline"] == "KW45 – Audi\nrot 45 %*"
+    assert [s["text_values"]["kpi_explanation"] for s in slides] == ["* Anteil rote BKAs"] * 2
+
+
+def test_additional_explanation_defaults_to_empty_string():
+    """KPIs without the text must blank {kpi_explanation2} so the shape is dropped."""
+    slides = build_output_slides([_result(["BC"])], template_slots=TEMPLATE_SLOTS)
+    assert {s["text_values"]["kpi_explanation2"] for s in slides} == {""}
+
+    no_additional = build_output_slides(
+        [_metric_result(PERCENT, {"BC": "50 %"}, {"BC": "30 %"})], template_slots=TEMPLATE_SLOTS
+    )
+    assert {s["text_values"]["kpi_explanation2"] for s in no_additional} == {""}
+
+
+def test_repeated_detail_slides_carry_the_additional_explanation_once_per_slide():
+    metric = dataclasses.replace(
+        PERCENT, additional_explanation_text="Rote BKAs sind BKAs mit mehr als 10 roten Wochen."
+    )
+    commodities = [f"C{i}" for i in range(10)]
+    result = _metric_result(metric, {c: "5 %" for c in commodities}, {c: "4 %" for c in commodities})
+    slides = build_output_slides([result], template_slots=TEMPLATE_SLOTS)
+
+    details = [s for s in slides if s["template_slide"] == DETAIL_SLIDE]
+    assert len(details) == 2  # code-wise every page carries it; the token sits per template slide
+    assert {s["text_values"]["kpi_explanation2"] for s in details} == {
+        "Rote BKAs sind BKAs mit mehr als 10 roten Wochen."
+    }
+
+
 def test_unknown_category_is_rejected():
     result = _result(["BC"])
     result.current.total_rows.append({"category": "zzz", "value": 1.0})

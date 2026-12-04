@@ -76,6 +76,14 @@ editor's dropdown sorting at the label, and rewrites saved `report_week`/`compar
 values to the current numbering. Legacy `Aktuelle Woche …` values keep working after the
 migration even if a row was not rewritten.
 
+An existing installation that predates the additional KPI explanation runs
+`005_autoreport_kpi_explanation2.sql` once: it adds
+`additional_explanation_text_de` / `additional_explanation_text_en` to
+`control.T_Control_Autoreport_KpiMetrics` (idempotent, no text seeded). Fill the columns per
+KPI, e.g. `WHERE kpi_key = N'rote_bka'`. Fresh installations already get the columns from
+`001_autoreport_core.sql`, and `003_autoreport_english.sql` adds them when an older 001 is in
+place.
+
 Run both scripts in that order on the same SQL Server instance. Prerequisites are ReportDB
 with `dbo.T_RESULT_Leitstand_Overview`, the ReportDB frontend configuration tables, and the
 IdentityServer and Translation databases/tables. The database login needs the DDL/DML access
@@ -123,7 +131,7 @@ WHERE o.TileOptionID <> k.keep_id;
 |---|---|---|
 | `T_Control_Autoreport_Templates` | what a report is | `template_link` (`s3://bucket/key`), `language`, `target_file_name` (pattern with `{brand} {current} {reference}`), `target_location`, `email_subject` |
 | `T_Control_Autoreport_Mappings` | one row per KPI of a template | `kpi_key`, `kpi_order`, `slide_title`, `slide_subtitle`, `source` (`leitstand`/`frontend`/`backend`/`stub`), DQN ids (`menu_item_id`, `report_id`, `tile_id`, `chart_id`) or `query_key`, `palette_json`, `average_label` (deprecated: only used when the KPI has no row in `T_Control_Autoreport_KpiMetrics`) |
-| `T_Control_Autoreport_KpiMetrics` | value under each donut, per KPI (all brands/templates) | `kpi_key`, `metric_type` (`avg_age`/`percent`/`ratio`/`count`), `numerator_columns` / `denominator_columns` (comma-separated columns of `T_RESULT_Leitstand_Overview`, summed with the donut's filter; `NULL` = donut total), `numerator_not_null_column` (only rows where it is not NULL), `label` (prefix, e.g. `Ø`), `explanation_text_de` / `explanation_text_en` (`{kpi_explanation}` on overview and COM slides, per deck language; empty `_en` falls back to `_de`), `showed_bkas_de` / `showed_bkas_en` (data source wording on both slides), `is_active`. Structured on purpose, no SQL; invalid rows are ignored with a warning. **No active row ⇒ previous behaviour** (`average_label`). Percent `45 %` (whole number), ratio `120 / 30`; no data ⇒ `0 %` / `0 / 0` |
+| `T_Control_Autoreport_KpiMetrics` | value under each donut, per KPI (all brands/templates) | `kpi_key`, `metric_type` (`avg_age`/`percent`/`ratio`/`count`), `numerator_columns` / `denominator_columns` (comma-separated columns of `T_RESULT_Leitstand_Overview`, summed with the donut's filter; `NULL` = donut total), `numerator_not_null_column` (only rows where it is not NULL), `label` (prefix, e.g. `Ø`), `explanation_text_de` / `explanation_text_en` (`{kpi_explanation}` on overview and COM slides, per deck language; empty `_en` falls back to `_de`), `additional_explanation_text_de` / `additional_explanation_text_en` (optional longer note, `{kpi_explanation2}` on both slides; **no** `_en` fallback, empty ⇒ shape removed), `showed_bkas_de` / `showed_bkas_en` (data source wording on both slides), `is_active`. Structured on purpose, no SQL; invalid rows are ignored with a warning. **No active row ⇒ previous behaviour** (`average_label`). Percent `45 %` (whole number), ratio `120 / 30`; no data ⇒ `0 %` / `0 / 0` |
 | `T_Control_Autoreport_Brands` | brand master list (frontend dropdown) | `brand_name` (display), `filter_value` (`EK_ORG` value), `is_active` |
 | `T_Control_Autoreport_BrandCommodities` | per-brand commodity presentation | `brand_id` (FK Brands), `com_source` (`COM` in `T_RESULT_Leitstand_Overview`), `com_label` (headline label, enables renames), `sort_order`, `show_if_zero`, `is_active`. **No active rows for a brand ⇒ default behaviour** (all COMs, source labels/order, zeros skipped). Rows ⇒ whitelist + rename + order + zero-fill |
 | `T_Control_Autoreport_BrandFeatures` | per-brand feature switches | `brand_id` (FK Brands), `feature_key`, `feature_value` (`''` = explicitly off), `is_active`. **No active rows ⇒ feature off.** Supported keys: `footnote_text_de` / `footnote_text_en` = text of the template's `{footnote}` token per deck language (English falls back to German), so only that brand shows a footnote. Unknown keys are ignored with a warning |
@@ -498,6 +506,13 @@ templates below the expiring prefix.
   `* `. Metric or average values on those charts then end with `*` (e.g. `45 %*`);
   `-` and BKA-count fallbacks are not marked. Put the token on both template slides.
   For KPIs without a text, the shape is removed. An empty `_en` text falls back to `_de`.
+- `{kpi_explanation2}` holds the KPI's `additional_explanation_text_de` / `..._en`, a plain
+  sentence without the `*` marker and without touching the values — use it for a longer note
+  (e.g. what a red BKA is) next to `{kpi_explanation}`. Only KPIs with a value show it; for all
+  others the shape is removed. There is **no** `_en` → `_de` fallback on purpose: an English
+  deck shows nothing rather than a German sentence. Both columns are added by
+  `005_autoreport_kpi_explanation2.sql`; before that migration the renderer logs a warning and
+  leaves the token empty instead of losing the other KPI metrics.
 - Put `{showed_Bkas}` in place of `alle BKAs` in the data source text on both template
   slides. It is filled from the KPI metric's `showed_bkas_de` / `showed_bkas_en`; a missing,
   empty or inactive metric defaults to `alle BKAs` (English deck: `all BKAs`). Script 008 sets `alle BKAs mit roten Wochen` for
